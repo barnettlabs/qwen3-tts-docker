@@ -1,0 +1,63 @@
+# =============================================================================
+# Qwen3-TTS via vLLM-Omni — OpenAI-compatible TTS API
+# =============================================================================
+# This runs vLLM-Omni which serves Qwen3-TTS with:
+#   - OpenAI-compatible /v1/audio/speech endpoint
+#   - CUDA graph optimization
+#   - Paged KV-cache for faster token generation
+#   - Continuous batching for concurrent requests
+#
+# USAGE:
+#   docker compose -f docker-compose.vllm.yml up -d
+#   docker compose -f docker-compose.vllm.yml logs -f
+#
+# TEST:
+#   curl http://localhost:8091/v1/audio/speech \
+#     -H "Content-Type: application/json" \
+#     -d '{
+#       "model": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+#       "input": "Hello, this is a test of the Qwen TTS system.",
+#       "voice": "ryan",
+#       "response_format": "wav",
+#       "extra_body": {"language": "English"}
+#     }' \
+#     --output test.wav
+#
+# LIST VOICES:
+#   curl http://localhost:8091/v1/audio/voices
+# =============================================================================
+
+services:
+  qwen-tts-vllm:
+    image: vllm/vllm-omni:v0.16.0
+    container_name: qwen3-tts-vllm
+    restart: unless-stopped
+    ports:
+      - "8091:8091"
+    volumes:
+      # Persist model downloads across restarts
+      - models-cache:/root/.cache/huggingface
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=0
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              # Point this at your 3080 for best performance
+              device_ids: ["GPU-50b74d27-cfe4-571c-65b0-9ff9b344cb18"]
+              capabilities: [gpu]
+    ipc: host
+    # The vllm-omni image entrypoint is "vllm serve --omni"
+    # We just pass the model + args after it
+    command:
+      - "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"
+      - "--port"
+      - "8091"
+      - "--trust-remote-code"
+      - "--enforce-eager"
+      - "--gpu-memory-utilization"
+      - "0.85"
+
+volumes:
+  models-cache:
